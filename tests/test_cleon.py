@@ -156,6 +156,8 @@ class CleonTest(unittest.TestCase):
         (self.home / ".cleon" / "b").mkdir(parents=True)
         config["oauthAccount"] = {"emailAddress": "b@test"}
         (self.home / ".cleon" / "b" / ".claude.json").write_text(json.dumps(config))
+        # Checked today: cleon never fetches the repo under test.
+        (self.home / ".cleon" / ".update-checked").write_text(str(int(time.time())))
         Api.home, Api.tool_ran, Api.nudged, Api.on_limit, Api.window = self.home, False, False, None, "seven_day"
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Api)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()

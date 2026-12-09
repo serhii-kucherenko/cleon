@@ -232,6 +232,36 @@ order)
 	exec "$0" ls ;;
 esac
 
+# Keep the copy that runs at origin/main. Nothing else pulls it, so a fix merged on GitHub never
+# reached it: on 2026-11-26 and 11-27 a restart loop ran on code a merged fix had replaced. Once a
+# day, at a chat start, cleon fetches main. A clean main behind it moves forward, and cleon starts
+# again on the new code; any other copy (a branch, own changes) only says how far behind it is.
+update() {
+	local self="$0" stamp="$A/.update-checked" now last repo err behind
+	now=$(date +%s)
+	last="$(cat "$stamp" 2>/dev/null)"
+	[[ "$last" =~ ^[0-9]+$ ]] && [ $((now - last)) -lt 86400 ] && return
+	[ -L "$self" ] && case "$(readlink "$self")" in /*) self="$(readlink "$self")" ;; *) self="$(dirname "$self")/$(readlink "$self")" ;; esac
+	repo="$(cd "$(dirname "$self")/.." && pwd -P)"
+	git -C "$repo" rev-parse --git-dir >/dev/null 2>&1 || return # not a clone
+	mkdir -p "$A" && echo "$now" >"$stamp"
+	if ! err="$(GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=5" \
+		git -C "$repo" fetch -q origin main 2>&1)"; then
+		echo "cleon: could not check $repo for updates: $(head -1 <<<"$err")" >&2
+		return
+	fi
+	behind="$(git -C "$repo" rev-list --count HEAD..FETCH_HEAD)"
+	[ "$behind" -gt 0 ] || return
+	if [ "$(git -C "$repo" symbolic-ref -q --short HEAD)" = main ] && [ -z "$(git -C "$repo" status --porcelain)" ] &&
+		git -C "$repo" merge -q --ff-only FETCH_HEAD >/dev/null 2>&1; then
+		# ponytail: install.sh is not run again; a change to what it registers needs ./install.sh by hand.
+		echo "cleon: updated $repo to $(git -C "$repo" log -1 --format='%h %s')" >&2
+		exec "$self" "$@"
+	fi
+	echo "cleon: $repo is $behind commit(s) behind origin/main. Update it: git -C $repo pull --ff-only" >&2
+}
+update "$@"
+
 list=($(accounts))
 n=${#list[@]}
 # A shell without your CLEON_HOME looks just like this, so say it.
@@ -290,6 +320,7 @@ for ((k = 0; k < ${#args[@]}; k++)); do
 	esac
 done
 fallback=opus # the model a chat goes on with when every account hit a limit on its model
+hit="" hit_rest="" # the model an account in this round stopped on, and when its limit resets
 while :; do
 	name="${list[$i]}"
 	swap="$(mktemp)"
@@ -308,10 +339,13 @@ while :; do
 	esac
 	# A stop with room on record means the record is stale: the account sits out 30 min.
 	has_room "$name" && out[$i]=$(($(date +%s) + 1800))
+	[ "$why" = model ] && hit=$win hit_rest=${rest:-}
 	i="$(next_with_room)"
-	# Every account hit a limit on one model: go on with the fallback model now, not after a wait.
-	if [ "$i" -ge "$n" ] && [ "$why" = model ] && [ -n "$fallback" ] && [ "$(echo "$win" | tr A-Z a-z)" != "$fallback" ]; then
-		echo "cleon: every account hit its $win limit.${rest:+ It $rest.} Switching the chat from $win to $fallback." >&2
+	# An account in this round hit a limit on one model: go on with the fallback model now, not
+	# after a wait. Any stop in the round counts, so one limit message read as general (the last
+	# stop) cannot keep the chat on the spent model, waiting and failing round after round.
+	if [ "$i" -ge "$n" ] && [ -n "$hit" ] && [ -n "$fallback" ] && [ "$(echo "$hit" | tr A-Z a-z)" != "$fallback" ]; then
+		echo "cleon: every account hit its $hit limit.${hit_rest:+ It $hit_rest.} Switching the chat from $hit to $fallback." >&2
 		use=()
 		for ((k = 0; k < ${#keep[@]}; k++)); do
 			case "${keep[$k]}" in --model) k=$((k + 1)) ;; --model=*) ;; *) use+=("${keep[$k]}") ;; esac
@@ -325,6 +359,7 @@ while :; do
 	if [ "$i" -ge "$n" ]; then
 		echo "cleon: $name $what. The chat is saved: cleon --resume $sid" >&2
 		wait_for_room
+		hit="" hit_rest="" # a new round
 	fi
 	off=""
 	[ "$(auto_resume)" = on ] || off=" (auto-resume is off)"
