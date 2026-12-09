@@ -258,7 +258,7 @@ update() {
 		echo "cleon: updated $repo to $(git -C "$repo" log -1 --format='%h %s')" >&2
 		exec "$self" "$@"
 	fi
-	echo "cleon: $repo is $behind commit(s) behind origin/main. Update it: git -C $repo pull --ff-only" >&2
+	echo "cleon: $repo is $behind commit(s) behind origin/main. Update it: git -C $repo pull --ff-only origin main" >&2
 }
 update "$@"
 

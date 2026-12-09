@@ -127,6 +127,12 @@ behind="$("$T/inst/bin/cleon" @b 2>&1)"
 again="$("$T/inst/bin/cleon" @b 2>&1)"
 check "update: a copy it cannot move says it is behind" 'grep -q "is 1 commit(s) behind origin/main" <<<"$behind"'
 check "update: once a day" '! grep -q "behind origin/main" <<<"$again"'
+# The command it prints works on a clone with no upstream, as the install's main had none.
+git -C "$T/inst" branch -q --unset-upstream
+rm "$T/inst/mine"
+hint="$(sed -n 's/.*Update it: //p' <<<"$behind")"
+eval "$hint" >/dev/null 2>&1
+check "update: the command it prints moves the copy" '[ "$(git -C "$T/inst" rev-parse HEAD)" = "$(git -C "$T/up" rev-parse HEAD)" ]'
 out="$out$update$behind"
 
 mkdir -p "$T/none" && date +%s >"$T/none/.update-checked"
