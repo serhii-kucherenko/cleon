@@ -78,9 +78,10 @@ Stop:*)
 	[ -n "$win" ] || exit 0
 	if [ -s "$asked" ]; then end_claude "paused $win"; else end_claude "reserve $win"; fi ;;
 StopFailure:rate_limit)
-	# claude names a limit on one model with a capital ("Fable limit"); the others are lower case.
+	# claude names a limit on one model with a capital ("Fable limit"); the others are lower case. It can
+	# come after another limit: "hit your individual spend limit · ... · your Fable limit resets 12am".
 	model="$(printf '%s' "$input" | jq -r '.last_assistant_message // "" |
-		capture("hit your (?<m>[A-Z][A-Za-z]*) limit( · (?<r>resets .*))?") | "\(.m) \(.r // "")"' 2>/dev/null)"
+		capture("your (?<m>[A-Z][A-Za-z]*) limit( ·)?( (?<r>resets .*))?") | "\(.m) \(.r // "")"' 2>/dev/null)"
 	if [ -n "$model" ]; then end_claude "model $model"; else end_claude limit; fi ;;
 StopFailure:billing_error | StopFailure:account_on_hold) end_claude limit ;;
 StopFailure:authentication_failed | StopFailure:oauth_org_not_allowed) end_claude login ;;
