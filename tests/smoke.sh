@@ -8,6 +8,7 @@
 #   5. one    with one account only, cleon says so: a wrong CLEON_HOME looks just like that
 #   6. link   a linked accounts folder: claude gets the real path, since macOS ties each login to it
 #   7. model  a limit on one model at every account: the chat goes on with opus at once
+#   8. update a copy behind origin/main moves to it at a chat start; one it cannot move says so
 set -u
 REPO="$(cd "$(dirname "$0")/.." && pwd -P)"
 T="$(mktemp -d)"
@@ -47,6 +48,7 @@ unset CLEON_SWAP_FILE
 # 2. share and 3. quota, on a fake claude that answers only what cleon ls asks
 export HOME="$T/home" CLEON_HOME="$T/home/.cleon" PATH="$T/fake:$PATH"
 mkdir -p "$HOME/.claude/skills" "$CLEON_HOME/b" "$T/fake"
+date +%s >"$CLEON_HOME/.update-checked" # checked today: no chat start below fetches this repo
 cat >"$T/fake/claude" <<EOF
 #!/bin/bash
 echo "\${CLAUDE_CONFIG_DIR:-}" >>"$T/dirs"
@@ -92,7 +94,42 @@ check "model: cleon says why it switches" 'grep -q "every account hit its Fable 
 check "model: the chat goes on with opus at once" \
 	'[ "$(cat "$T/model/runs" 2>/dev/null)" = "--model opus --resume sid Continue where you stopped." ]'
 out="$out$model"
+# One account names the model limit and the last reads as a general limit: still go on with opus.
+# With only the last stop read, cleon waited 30 min and ran the same model again, round after round.
+cat >"$T/model/claude" <<EOF
+#!/bin/bash
+case " \$* " in
+*" --model opus "*) echo "\$*" >>"$T/model/mixed" ;;
+*) [ -z "\${CLAUDE_CONFIG_DIR:-}" ] && echo "sid model Fable resets 12am" >"\$CLEON_SWAP_FILE" ||
+	echo "sid limit" >"\$CLEON_SWAP_FILE"; exit 1 ;;
+esac
+EOF
+mixed="$(PATH="$T/model:$PATH" perl -e 'alarm 20; exec @ARGV' "$REPO/bin/cleon" --model fable "say hi" 2>&1)"
+check "model: one model stop in the round is enough for opus" \
+	'[ "$(cat "$T/model/mixed" 2>/dev/null)" = "--model opus --resume sid Continue where you stopped." ]'
+out="$out$mixed"
 
+# 8. update: a clone of a repo that got a new commit, as the install is after a merge on GitHub
+git_() { git -c user.name=t -c user.email=t@example.com -c init.defaultBranch=main "$@"; }
+mkdir -p "$T/up" && cp -R "$REPO/bin" "$REPO/hooks" "$T/up/"
+git_ -C "$T/up" init -q && git_ -C "$T/up" add -A && git_ -C "$T/up" commit -qm one
+git_ clone -q "$T/up" "$T/inst"
+echo two >"$T/up/two" && git_ -C "$T/up" add two && git_ -C "$T/up" commit -qm "the fix"
+rm -f "$CLEON_HOME/.update-checked"
+update="$("$T/inst/bin/cleon" @b 2>&1)"
+check "update: a copy behind origin/main moves to it" '[ "$(git -C "$T/inst" rev-parse HEAD)" = "$(git -C "$T/up" rev-parse HEAD)" ]'
+check "update: cleon says what it moved to" 'grep -q "cleon: updated .* the fix" <<<"$update"'
+# A copy with changes of its own is never moved: cleon says how far behind it is, once a day.
+echo three >"$T/up/three" && git_ -C "$T/up" add three && git_ -C "$T/up" commit -qm three
+echo mine >"$T/inst/mine"
+rm -f "$CLEON_HOME/.update-checked"
+behind="$("$T/inst/bin/cleon" @b 2>&1)"
+again="$("$T/inst/bin/cleon" @b 2>&1)"
+check "update: a copy it cannot move says it is behind" 'grep -q "is 1 commit(s) behind origin/main" <<<"$behind"'
+check "update: once a day" '! grep -q "behind origin/main" <<<"$again"'
+out="$out$update$behind"
+
+mkdir -p "$T/none" && date +%s >"$T/none/.update-checked"
 one="$(CLEON_HOME="$T/none" "$REPO/bin/cleon" 2>&1)"
 check "one account: cleon says so" 'grep -q "only one account" <<<"$one"'
 out="$out$one"
