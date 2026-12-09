@@ -38,6 +38,10 @@ check "kill: the hook tells cleon why" '[ "$(cat "$T/swap" 2>/dev/null)" = "sid 
 stop_failure "You've hit your Fable limit · resets Nov 29 at 9pm (America/Vancouver)"
 check "kill: a model limit names the model" \
 	'[ "$(cat "$T/swap" 2>/dev/null)" = "sid model Fable resets Nov 29 at 9pm (America/Vancouver)" ]'
+# Read as a general limit, it ended no round on the model, so cleon never left it and retried every 30 min.
+stop_failure "You've hit your individual spend limit · run /usage-credits to ask your admin for a higher limit · your Fable limit resets 12am (America/Vancouver)"
+check "kill: a spend limit that names a model is that model's limit" \
+	'[ "$(cat "$T/swap" 2>/dev/null)" = "sid model Fable resets 12am (America/Vancouver)" ]'
 unset CLEON_SWAP_FILE
 
 # 2. share and 3. quota, on a fake claude that answers only what cleon ls asks
