@@ -123,7 +123,7 @@ cleon add spare
 `cleon` refuses an account whose login is already in the list. Names use lowercase letters, digits
 and `-`.
 
-**5. Set the order.** The order is the priority. `cleon` uses the first account with quota left, and goes back to it when its quota resets.
+**5. Set the order.** The order is the priority. `cleon` uses the first account with quota left, and goes back to it when its quota resets. Later, `cleon order <name>` moves one account to the top.
 
 ```bash
 cleon order work personal spare
@@ -215,9 +215,12 @@ shells started after you set it. When `cleon` finds only one account, it says so
 | Command | What it does |
 |---|---|
 | `cleon [@name] [claude args]` | Start `claude` on the first account with room, or on `name`. |
-| `cleon add <name>` | Add an account and log in to it. Run it again to log in again. |
+| `cleon add <name>` | Add an account and log in to it. |
+| `cleon login <name>` | Log an account in again. Log in with another Claude account to replace it: the name and its place in the order stay. |
+| `cleon rm <name>` | Log an account out and remove it. Its folder moves to `~/.cleon/.removed/`, so you can move it back. Your chats stay: they are shared. |
 | `cleon ls` | List the accounts, their logins, and their 5-hour and weekly quota. |
-| `cleon order <name...>` | Set the order `cleon` uses the accounts in. |
+| `cleon order <name...>` | Move these accounts to the top, in this order. The others keep their order after them. `cleon order spare` puts `spare` first. |
+| `cleon copy [on\|off]` | Pick "Copy ... and continue" on Claude's "This session belongs to another account" screen for you (default `off`). See below. |
 | `cleon name <name>` | Name the `~/.claude` account (default `main`). |
 | `cleon resume [on\|off]` | After a switch, the next account carries on by itself (`on`, the default), or opens the chat and waits for you (`off`). |
 | `cleon reserve [5h\|week] [percent]` | Show or set the quota each account keeps back, of its 5-hour and its weekly quota (default 5% of each). Without `5h` or `week`, it sets both. |
@@ -231,7 +234,7 @@ shells started after you set it. When `cleon` finds only one account, it says so
 | 5-hour or weekly use reaches its reserve at the end of a turn | The next account opens the chat and waits for your next prompt. | `cleon: work is down to its 5% weekly reserve. Continuing on personal.` |
 | A hard usage limit (5-hour or weekly) | The next account resumes the chat with "Continue where you stopped". | `cleon: work hit its limit. Continuing on personal.` |
 | A limit on one model (such as "Fable limit") | The next account resumes the chat, as at a hard limit. When every account is out and one of them stopped on that limit in this round, the chat goes on at once with `--model opus`. It does not wait. | `cleon: every account hit its Fable limit. It resets Nov 29 at 9pm (America/Vancouver). Switching the chat from Fable to opus.` |
-| The login stopped working | The same as a limit. | `cleon: personal has a login that no longer works (cleon add personal). ...` |
+| The login stopped working | The same as a limit. | `cleon: personal has a login that no longer works (cleon login personal). ...` |
 | Every account is out | `cleon` waits in the terminal until the first reset. Ctrl+C stops the wait. | `cleon: every account is out of room. Waiting until 14:05 (in 1h 12m).` |
 
 ### Change the reserve
@@ -254,6 +257,25 @@ The values are saved in `~/.cleon/.reserve-5h` and `~/.cleon/.reserve`. A `cleon
 keeps its old values. The next `cleon` you start uses the new ones. A reserve of 0 turns it off, so
 `cleon` switches only at a hard limit. To stop the next account from carrying on by itself after a
 switch, run `cleon resume off`.
+
+### "This session belongs to another account"
+
+Claude Code can ask this when a chat goes on under another account than the one it started on.
+It waits for you, so a switch stops there. Interactive `claude` has no flag to answer it.
+`cleon copy on` answers it for you: `cleon` picks "Copy ... and continue", then "Continue". The
+chat goes on as a copy with a new id, on the new account.
+
+Claude shows a warning on that screen: the new account's organization admins may be able to read
+the copy. `cleon copy on` accepts that warning for every switch. Turn it on only if that is fine
+for all your accounts.
+
+```bash
+cleon copy on
+```
+
+`cleon` sends each key only after Claude draws the step before it. If Claude changes the words on
+that screen, the screen stays for you to answer, as with `cleon copy off`. It needs `expect`
+(macOS has it; on Linux install the `expect` package). On Windows, Claude asks you.
 
 ## 🤔 Why not just...
 
@@ -313,7 +335,9 @@ Superset sets `CLAUDE_CONFIG_DIR` from it, and that replaces the account `cleon`
 |---|---|
 | `cleon: command not found` | Add `~/.local/bin` to your `PATH`, then open a new terminal. |
 | `cleon ls` says "no quota seen yet" | Run one chat on that account: `cleon @<name> "say hi"`. |
-| `cleon ls` says "not logged in" | It shows the command to log in again: `cleon add <name>`, or `claude auth login` for the `~/.claude` account. |
+| `cleon ls` says "not logged in" | Log in again: `cleon login <name>`. |
+| A switch stops at "This session belongs to another account" | Pick "Copy ... and continue", or let `cleon` do it: `cleon copy on`. |
+| `cleon ls` shows a folder that is not an account | Run `cleon order` once. After that, only the accounts you add count. |
 | `cleon` does not switch at a limit | Check that the hook is registered: `grep cleon-swap ~/.claude/settings.json`. If not, run `install.sh` again. |
 | A resumed chat lost a flag | `cleon` keeps `--dangerously-skip-permissions`, `--model`, `--permission-mode`, `--agent`, `--add-dir`, `--settings` and any `--flag=value`. Add others to the `keep` list in `bin/cleon`. |
 
@@ -332,7 +356,7 @@ wait when every account is out, `cleon reserve`, and `install.sh`. They need `cl
 one real login in `~/.claude.json` (only its settings are copied).
 
 `tests/smoke.sh` checks the parts that differ per system: ending `claude`, sharing files (on
-Windows also with junctions and hard links), reading the quota, the switch to opus at a model limit, and the daily update to `origin/main`. CI runs it on Ubuntu, macOS
+Windows also with junctions and hard links), reading the quota, the switch to opus at a model limit, the daily update to `origin/main`, `order`, `login` and `rm`, and `cleon copy` (where `expect` is present). CI runs it on Ubuntu, macOS
 and Windows at each push. To check your own machine, run it (in Git Bash on Windows). It needs
 `node`, and it does not need a login.
 
@@ -396,7 +420,7 @@ account itself. Read this before you rely on a switch in the middle of important
 
 | Limit | Why | What to do |
 |---|---|---|
-| **Moving the accounts folder on macOS logs you out.** | The Keychain entry is tied to the folder path. | After you change `CLEON_HOME`, run `cleon add <name>` again for each account. |
+| **Moving the accounts folder on macOS logs you out.** | The Keychain entry is tied to the folder path. | After you change `CLEON_HOME`, run `cleon login <name>` for each account. |
 | **Windows without Developer Mode uses hard links for files.** `cleon` says `... is a hard link`. A hard link stops being shared when a program saves the file anew. | Windows allows symlinks only with Developer Mode or admin rights, so `cleon` falls back to junctions for folders and hard links for files. | Turn on Developer Mode, delete that file in the account folder, and start `cleon` again. It makes a real link. |
 | **Use only accounts you may use.** | Each account is a separate Claude plan, under Anthropic's terms. | Do not share one account between people. |
 

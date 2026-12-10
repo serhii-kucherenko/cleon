@@ -9,6 +9,8 @@
 #   6. link   a linked accounts folder: claude gets the real path, since macOS ties each login to it
 #   7. model  a limit on one model at every account: the chat goes on with opus at once
 #   8. update a copy behind origin/main moves to it at a chat start; one it cannot move says so
+#   9. accounts order moves named accounts to the top; login, rm; other folders are not accounts
+#  10. copy   with cleon copy on, expect answers the "belongs to another account" screen
 set -u
 REPO="$(cd "$(dirname "$0")/.." && pwd -P)"
 T="$(mktemp -d)"
@@ -139,6 +141,58 @@ mkdir -p "$T/none" && date +%s >"$T/none/.update-checked"
 one="$(CLEON_HOME="$T/none" "$REPO/bin/cleon" 2>&1)"
 check "one account: cleon says so" 'grep -q "only one account" <<<"$one"'
 out="$out$one"
+
+# 9. accounts: order, log in again, remove; a folder no command added is not an account
+mkdir -p "$T/acct" "$CLEON_HOME/c" "$CLEON_HOME/desktop-app"
+echo '{"oauthAccount": {"emailAddress": "c@example.com"}}' >"$CLEON_HOME/c/.claude.json"
+cat >"$T/acct/claude" <<EOF
+#!/bin/bash
+echo "\${CLAUDE_CONFIG_DIR:-main} \$*" >>"$T/acct/calls"
+[ "\$1 \$2" = "auth status" ] && echo '{"loggedIn": true}'
+exit 0
+EOF
+chmod +x "$T/acct/claude"
+acct() { PATH="$T/acct:$PATH" NO_COLOR=1 "$REPO/bin/cleon" "$@" </dev/null 2>&1; }
+# The folder as claude gets it: the real path, in Windows form on Windows (C:/Users/...).
+dir_of() { local d; d="$(cd "$CLEON_HOME" && pwd -P)/$1"; if [ -n "$exe" ]; then cygpath -m "$d"; else echo "$d"; fi; }
+acct order b c main >/dev/null
+acct order c >/dev/null
+check "order: a named account moves to the top, the rest keep their place" \
+	'[ "$(tr "\n" " " <"$CLEON_HOME/order")" = "c b main " ]'
+check "order: a folder no command added is not an account" '! acct ls | grep -q desktop-app'
+check "order: an unknown name is refused" '! acct order nobody >/dev/null && [ "$(head -1 "$CLEON_HOME/order")" = c ]'
+acct login b >/dev/null
+check "login: logs in to that account again" 'grep -qx "$(dir_of b) auth login" "$T/acct/calls"'
+acct rm c >/dev/null
+check "rm: logs the account out" 'grep -qx "$(dir_of c) auth logout" "$T/acct/calls"'
+check "rm: drops it from the order" '[ "$(tr "\n" " " <"$CLEON_HOME/order")" = "b main " ]'
+check "rm: keeps its folder aside, so it can come back" \
+	'[ ! -e "$CLEON_HOME/c" ] && ls "$CLEON_HOME/.removed/" | grep -q "^c-"'
+check "rm: refuses the ~/.claude account" '! acct rm main >/dev/null && [ -d "$HOME/.claude" ]'
+
+# 10. copy: with cleon copy on, cleon answers Claude's "belongs to another account" screen
+if command -v expect >/dev/null; then
+	mkdir -p "$T/copy"
+	cat >"$T/copy/claude" <<EOF
+#!/bin/bash
+key() { IFS= read -rsn1 k; [ "\$k" = \$'\e' ] && { IFS= read -rsn2 r; k="ESC\$r"; }; printf '%s' "\${k:-enter} "; }
+printf 'This session belongs to another account\r\n  ❯ Exit Claude Code\r\n'
+keys="\$(key)\$(key)"
+printf '  ❯ Copy to b@example.com and continue\r\n'
+keys="\$keys\$(key)"
+printf 'Copy this session to b@example.com?\r\n  ❯ Go Back\r\n'
+keys="\$keys\$(key)"
+printf '  ❯ Continue\r\n'
+keys="\$keys\$(key)"
+echo "\$keys \$*" >"$T/copy/keys"
+EOF
+	chmod +x "$T/copy/claude"
+	acct copy on >/dev/null
+	PATH="$T/copy:$PATH" perl -e 'alarm 20; exec @ARGV' "$REPO/bin/cleon" @b --resume sid < <(sleep 20) >/dev/null 2>&1
+	check "copy: picks Copy, then Continue, one step at a time" \
+		'[ "$(cat "$T/copy/keys" 2>/dev/null)" = "ESC[B ESC[B enter ESC[A enter  --resume sid" ]'
+	acct copy off >/dev/null
+fi
 
 if [ -z "$exe" ]; then # Git Bash makes a copy for ln -s without Developer Mode
 	mv "$CLEON_HOME" "$T/accounts" && ln -s "$T/accounts" "$CLEON_HOME"
