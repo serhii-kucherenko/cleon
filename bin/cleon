@@ -3,11 +3,14 @@
 #
 #   cleon [@account] [claude args]   start claude on the first account with room (or the one named)
 #   cleon add <name>                 add an account and log in to it
+#   cleon login <name>               log an account in again, or in to another login in its place
+#   cleon rm <name>                  log an account out and remove it (its folder moves to .removed)
 #   cleon ls                         list the accounts and their quota use; ● marks where cleon starts
-#   cleon order <name...>            set the order cleon moves through the accounts in
+#   cleon order <name...>            move these accounts to the top, in this order; the rest keep theirs
 #   cleon name <name>                name the ~/.claude account (default: main)
 #   cleon resume [on|off]            after a switch, the next account carries on by itself (default on)
 #   cleon reserve [5h|week] [pct]    the quota each account keeps back (default 5% of each)
+#   cleon copy [on|off]              pick "Copy ... and continue" on Claude's account check (default off)
 #   cleon help                       show this help
 #
 # The account named in ~/.cleon/.main (default "main") is ~/.claude. Every other account is a CLAUDE_CONFIG_DIR under
@@ -45,8 +48,13 @@ case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) windows=1 ;; *) windows= ;; esac
 [ -n "$windows" ] && jq() { command jq "$@" | tr -d '\r'; return "${PIPESTATUS[0]}"; }
 winpath() { if [ -n "$windows" ]; then cygpath -m "$1"; else echo "$1"; fi; } # C:/Users/... for claude.exe
 
-accounts() { # every account, in the order of $A/order, then any it leaves out
-	{ cat "$A/order" 2>/dev/null; echo "$MAIN"; ls "$A" 2>/dev/null; } | awk '!seen[$0]++' |
+accounts() { # the accounts in $A/order (add, rm and order keep it); with no order yet, each folder with a .claude.json
+	# Other apps keep folders here too (Claude Desktop profiles), and cleon must not take them for accounts.
+	{
+		cat "$A/order" 2>/dev/null
+		echo "$MAIN"
+		[ -s "$A/order" ] || for f in "$A"/*/.claude.json; do [ -e "$f" ] && basename "$(dirname "$f")"; done
+	} | awk 'NF && !seen[$0]++' |
 		while read -r n; do [ "$n" = "$MAIN" ] || [ -d "$A/$n" ] && echo "$n"; done
 }
 dir() { [ "$1" = "$MAIN" ] && echo "$HOME/.claude" || echo "$A/$1"; }
@@ -68,7 +76,7 @@ seen() { # seen <name>: when the status line last saved this login's quota (epoc
 		"$(dir "$1")/quota.json" 2>/dev/null
 }
 reserve_of() { if [ "$1" = five_hour ]; then echo "$RESERVE_5H% 5-hour"; else echo "$RESERVE% weekly"; fi; }
-relogin() { [ "$1" = "$MAIN" ] && echo "claude auth login" || echo "cleon add $1"; } # how to log in again
+relogin() { echo "cleon login $1"; } # how to log in again
 no_room() { # no_room <name>: why the account cannot take work now; prints nothing if it can
 	if [ "$(email "$1")" = "not logged in" ]; then echo "is not logged in ($(relogin "$1"))"
 	elif [ "$(used "$1" seven_day)" -ge "$CLEON_MAX_WEEKLY" ]; then echo "is down to its $(reserve_of seven_day) reserve"
@@ -91,6 +99,7 @@ room_at() { # room_at <name>: when the account has room again (epoch); 0 if it h
 }
 clock() { date -r "$1" +%H:%M 2>/dev/null || date -d "@$1" +%H:%M; } # BSD, then GNU date
 auto_resume() { cat "$A/.resume" 2>/dev/null || echo on; }
+copy_mode() { cat "$A/.copy" 2>/dev/null || echo off; }
 has_room() { [ -z "$(no_room "$1")" ]; }
 
 valid() { # valid <name...>: account names are lowercase, so two folders never differ by case only
@@ -129,25 +138,65 @@ on() { # on <name> <cmd...>: run cmd with the account's config dir
 	local d
 	d="$(prepare "$1")"
 	shift
-	if [ -n "$d" ]; then CLAUDE_CONFIG_DIR="$(winpath "$d")" "$@"; else env -u CLAUDE_CONFIG_DIR "$@"; fi
+	if [ -n "$d" ]; then CLAUDE_CONFIG_DIR="$(winpath "$d")" "$@"; else (unset CLAUDE_CONFIG_DIR; "$@"); fi
+}
+save_order() { mkdir -p "$A" && printf '%s\n' "$@" | awk '!seen[$0]++' >"$A/order"; }
+known() { # known <name...>: exit unless each one is an account
+	local x
+	for x in "$@"; do
+		accounts | grep -qx -- "$x" || { echo "cleon: no account '$x'. cleon ls lists them." >&2; exit 2; }
+	done
 }
 
 case "${1:-}" in
-add)
-	[ -n "${2:-}" ] && [ "$2" != "$MAIN" ] || { echo "usage: cleon add <name>" >&2; exit 2; }
+add | login)
+	[ -n "${2:-}" ] || { echo "usage: cleon $1 <name>" >&2; exit 2; }
 	valid "$2"
+	[ "$1" = add ] && [ "$2" = "$MAIN" ] && { echo "cleon: $MAIN is the ~/.claude account. Log in again: cleon login $MAIN" >&2; exit 2; }
+	[ "$1" = login ] && known "$2"
+	new=1
+	{ [ "$2" = "$MAIN" ] || [ -d "$A/$2" ]; } && new=
 	on "$2" claude auth login
 	login="$(email "$2")"
 	for other in $(accounts); do
 		[ "$other" != "$2" ] && [ "$login" != "not logged in" ] && [ "$(email "$other")" = "$login" ] || continue
 		on "$2" claude auth logout >/dev/null 2>&1
-		rm -r "${A:?}/$2"
-		echo "cleon: $login is already account '$other'. Removed '$2'." >&2
+		if [ -n "$new" ]; then rm -r "${A:?}/$2"; echo "cleon: $login is already account '$other'. Removed '$2'." >&2
+		else echo "cleon: $login is already account '$other'. Logged '$2' out." >&2; fi
 		exit 1
 	done
+	save_order $(accounts) "$2"
 	exec "$0" ls ;;
+rm)
+	[ -n "${2:-}" ] || { echo "usage: cleon rm <name>" >&2; exit 2; }
+	known "$2"
+	[ "$2" != "$MAIN" ] || { echo "cleon: $MAIN is the ~/.claude account, so cleon keeps it. To use another login there: cleon login $MAIN" >&2; exit 2; }
+	if [ -t 0 ]; then
+		read -r -p "Log out $2 ($(email "$2")) and remove it? [y/N] " yes
+		[[ "$yes" =~ ^[yY] ]] || exit 1
+	fi
+	# Log out first: macOS ties the login to the folder's path. The chats stay: they are shared.
+	on "$2" claude auth logout >/dev/null 2>&1
+	kept="$A/.removed/$2-$(date +%Y%m%d-%H%M%S)"
+	mkdir -p "$A/.removed" && mv "$A/$2" "$kept" || exit 1
+	save_order $(accounts)
+	echo "cleon: removed $2. Its folder is in $kept." >&2
+	exec "$0" ls ;;
+copy)
+	case "${2:-}" in
+	on | off) mkdir -p "$A" && echo "$2" >"$A/.copy" ;;
+	'') ;;
+	*) echo "usage: cleon copy [on|off]" >&2; exit 2 ;;
+	esac
+	echo "copy: $(copy_mode)"
+	if [ "$(copy_mode)" = on ]; then
+		echo "When Claude says a chat belongs to another account, cleon picks \"Copy ... and continue\"."
+		echo "Claude warns that the new account's organization admins may be able to read the copy."
+		command -v expect >/dev/null || echo "cleon: copy needs expect, and this system has none. Claude asks you instead." >&2
+	fi
+	exit ;;
 help | -h)
-	sed -n '4,11p' "$0" | cut -c3-
+	sed -n '4,14p' "$0" | cut -c3-
 	exit ;;
 ls)
 	if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
@@ -228,7 +277,8 @@ resume)
 order)
 	shift
 	valid "$@"
-	mkdir -p "$A" && printf '%s\n' "$@" >"$A/order"
+	known "$@"
+	save_order "$@" $(accounts)
 	exec "$0" ls ;;
 esac
 
@@ -319,12 +369,48 @@ for ((k = 0; k < ${#args[@]}; k++)); do
 	--model | --permission-mode | --agent | --add-dir | --settings) keep+=("${args[$k]}" "${args[$((k + 1))]:-}"); k=$((k + 1)) ;;
 	esac
 done
+# Claude asks before a chat goes on under another account than the one it began on, and interactive
+# claude has no flag to answer it. With cleon copy on, expect answers it: "Copy ... and continue", then
+# "Continue". Each key goes only after Claude draws the step before it, so a missed key leaves the
+# question on screen for you and never picks "Exit". Claude moves the cursor between words
+# (ESC[10G) as often as it writes a space, so the patterns allow either.
+# ponytail: reads Claude's screen text; a reworded screen leaves the question to you, as with copy off.
+COPY_EXP='
+set timeout -1
+set step 0
+spawn -noecho {*}$argv
+trap {stty rows [stty rows] columns [stty columns] < $spawn_out(slave,name)} WINCH
+interact {
+	-o
+	-re {belongs(?:\x1b\[[0-9;?]*[A-Za-z]|\s)+to(?:\x1b\[[0-9;?]*[A-Za-z]|\s)+another} {
+		if {$step == 0} {set step 1; after 300; send -i $spawn_id "\033\[B"; after 150; send -i $spawn_id "\033\[B"}
+	}
+	-re {❯(?:\x1b\[[0-9;?]*[A-Za-z]|\s)*Copy} {
+		if {$step == 1} {set step 2; after 150; send -i $spawn_id "\r"}
+	}
+	-re {Copy(?:\x1b\[[0-9;?]*[A-Za-z]|\s)+this(?:\x1b\[[0-9;?]*[A-Za-z]|\s)+session} {
+		if {$step == 2} {set step 3; after 300; send -i $spawn_id "\033\[A"}
+	}
+	-re {❯(?:\x1b\[[0-9;?]*[A-Za-z]|\s)*Continue} {
+		if {$step == 3} {set step 4; after 150; send -i $spawn_id "\r"}
+	}
+}
+catch wait result
+exit [lindex $result 3]
+'
+run_claude() { # claude; with cleon copy on, a run that resumes a chat runs under the COPY_EXP watcher
+	if [ "$(copy_mode)" = on ] && command -v expect >/dev/null && [[ " $* " =~ " "(--resume|-r|--continue|-c)" " ]]; then
+		expect -f <(printf '%s' "$COPY_EXP") -- claude "$@"
+	else
+		claude "$@"
+	fi
+}
 fallback=opus # the model a chat goes on with when every account hit a limit on its model
 hit="" hit_rest="" # the model an account in this round stopped on, and when its limit resets
 while :; do
 	name="${list[$i]}"
 	swap="$(mktemp)"
-	CLEON_SWAP_FILE="$(winpath "$swap")" on "$name" claude ${args[@]+"${args[@]}"}
+	CLEON_SWAP_FILE="$(winpath "$swap")" on "$name" run_claude ${args[@]+"${args[@]}"}
 	rc=$?
 	read -r sid why win rest <"$swap" # rest: when a model limit resets
 	rm -f "$swap" "$swap.asked"
