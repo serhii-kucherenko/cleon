@@ -153,6 +153,8 @@ exit 0
 EOF
 chmod +x "$T/acct/claude"
 acct() { PATH="$T/acct:$PATH" NO_COLOR=1 "$REPO/bin/cleon" "$@" </dev/null 2>&1; }
+# The folder as claude gets it: the real path, in Windows form on Windows (C:/Users/...).
+dir_of() { local d; d="$(cd "$CLEON_HOME" && pwd -P)/$1"; if [ -n "$exe" ]; then cygpath -m "$d"; else echo "$d"; fi; }
 acct order b c main >/dev/null
 acct order c >/dev/null
 check "order: a named account moves to the top, the rest keep their place" \
@@ -160,9 +162,9 @@ check "order: a named account moves to the top, the rest keep their place" \
 check "order: a folder no command added is not an account" '! acct ls | grep -q desktop-app'
 check "order: an unknown name is refused" '! acct order nobody >/dev/null && [ "$(head -1 "$CLEON_HOME/order")" = c ]'
 acct login b >/dev/null
-check "login: logs in to that account again" 'grep -qx "$(cd "$CLEON_HOME" && pwd -P)/b auth login" "$T/acct/calls"'
+check "login: logs in to that account again" 'grep -qx "$(dir_of b) auth login" "$T/acct/calls"'
 acct rm c >/dev/null
-check "rm: logs the account out" 'grep -qx "$(cd "$CLEON_HOME" && pwd -P)/c auth logout" "$T/acct/calls"'
+check "rm: logs the account out" 'grep -qx "$(dir_of c) auth logout" "$T/acct/calls"'
 check "rm: drops it from the order" '[ "$(tr "\n" " " <"$CLEON_HOME/order")" = "b main " ]'
 check "rm: keeps its folder aside, so it can come back" \
 	'[ ! -e "$CLEON_HOME/c" ] && ls "$CLEON_HOME/.removed/" | grep -q "^c-"'
