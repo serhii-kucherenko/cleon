@@ -392,14 +392,14 @@ interact {
 		if {$step == 2} {set step 3; after 300; send -i $spawn_id "\033\[A"}
 	}
 	-re {❯(?:\x1b\[[0-9;?]*[A-Za-z]|\s)*Continue} {
-		if {$step == 3} {set step 4; after 150; send -i $spawn_id "\r"}
+		if {$step == 3} {set step 0; after 150; send -i $spawn_id "\r"}
 	}
 }
 catch wait result
 exit [lindex $result 3]
 '
-run_claude() { # claude; with cleon copy on, a run that resumes a chat runs under the COPY_EXP watcher
-	if [ "$(copy_mode)" = on ] && command -v expect >/dev/null && [[ " $* " =~ " "(--resume|-r|--continue|-c)" " ]]; then
+run_claude() { # claude; with cleon copy on, every run goes under the COPY_EXP watcher (/resume inside a chat can switch too)
+	if [ "$(copy_mode)" = on ] && command -v expect >/dev/null; then
 		expect -f <(printf '%s' "$COPY_EXP") -- claude "$@"
 	else
 		claude "$@"
