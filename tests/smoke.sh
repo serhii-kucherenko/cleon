@@ -19,6 +19,8 @@ trap 'rm -rf "$T"' EXIT
 fails=0
 check() { if eval "$2"; then echo "ok    $1"; else echo "FAIL  $1"; fails=$((fails + 1)); fi; }
 case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) exe=.exe ;; *) exe= ;; esac
+# A path as claude and its hooks get it: C:/Users/... on Windows, where /tmp/... names nothing.
+native() { if [ -n "$exe" ]; then cygpath -m "$1"; else echo "$1"; fi; }
 
 # 1. kill
 mkdir -p "$T/bin"
@@ -155,7 +157,7 @@ EOF
 chmod +x "$T/acct/claude"
 acct() { PATH="$T/acct:$PATH" NO_COLOR=1 "$REPO/bin/cleon" "$@" </dev/null 2>&1; }
 # The folder as claude gets it: the real path, in Windows form on Windows (C:/Users/...).
-dir_of() { local d; d="$(cd "$CLEON_HOME" && pwd -P)/$1"; if [ -n "$exe" ]; then cygpath -m "$d"; else echo "$d"; fi; }
+dir_of() { native "$(cd "$CLEON_HOME" && pwd -P)/$1"; }
 acct order b c main >/dev/null
 acct order c >/dev/null
 check "order: a named account moves to the top, the rest keep their place" \
@@ -205,10 +207,11 @@ art() { # art <account> <event> <tool_input json> [result]: run the hook as clau
 		\"tool_name\": \"Artifact\", \"tool_use_id\": \"t-$1\", \"tool_input\": $3, \"tool_response\": \"${4:-}\"}"
 }
 U1=https://claude.ai/artifact/AAA111 U2=https://claude.ai/artifact/BBB222
-echo '<p>v1</p>' >"$T/page.html"
-art a PostToolUse "{\"file_path\": \"$T/page.html\"}" "Published $T/page.html at $U1 (Version 1)" >/dev/null
-rm "$T/page.html" # the old chat's scratchpad is gone
-first="$(art b PreToolUse "{\"file_path\": \"$T/page.html\", \"url\": \"$U1\"}")"
+page="$(native "$T/page.html")"
+echo '<p>v1</p>' >"$page"
+art a PostToolUse "{\"file_path\": \"$page\"}" "Published $page at $U1 (Version 1)" >/dev/null
+rm "$page" # the old chat's scratchpad is gone
+first="$(art b PreToolUse "{\"file_path\": \"$page\", \"url\": \"$U1\"}")"
 check "artifacts: on a new account, the page goes out as that account's copy" \
 	'jq -e ".hookSpecificOutput.updatedInput | has(\"url\") | not" <<<"$first" >/dev/null &&
 	 grep -q "<p>v1</p>" "$(jq -r ".hookSpecificOutput.updatedInput.file_path" <<<"$first")"'
