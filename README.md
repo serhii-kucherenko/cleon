@@ -290,6 +290,7 @@ that screen, the screen stays for you to answer, as with `cleon copy off`. It ne
 ```text
 ✓ Links bin/cleon to ~/.local/bin/cleon
 ✓ Registers hooks/cleon-swap.sh for PostToolUse, Stop and StopFailure in ~/.claude/settings.json
+✓ Registers hooks/cleon-artifacts.py for PreToolUse and PostToolUse on Artifact
 ✓ Sets hooks/cleon-statusline.py as the status line
 ✓ Keeps your old status line: its command moves to ~/.cleon/.statusline, and cleon's status line runs it
 ✓ Saves your old settings to ~/.claude/settings.json.bak
@@ -396,7 +397,8 @@ account itself. Read this before you rely on a switch in the middle of important
 
 | Limit | Why | What to do |
 |---|---|---|
-| **Artifacts, Claude Docs, claude.ai projects and cloud sessions belong to one account.** After a switch, the agent cannot update an artifact that the first account published. | They are owned by the account that made them. | Share the artifact with edit access to your other accounts, or finish that part on one account (`cleon @work`). |
+| **An artifact page gets one link per account.** After a switch, the agent cannot read or update a page the first account published. `hooks/cleon-artifacts.py` saves each page you publish to `~/.cleon/artifacts/` and gives the next account its own copy: the first publish there makes it, and each later read or publish of the old link goes to that copy. Each copy stays private to its account. | An artifact belongs to the account that published it. Sharing is only on claude.ai, by hand. | Open the link of the account you are on. `~/.cleon/artifacts/index.json` lists the link of each account. |
+| **Typed artifacts (Docs, Design, Slides), claude.ai projects and cloud sessions belong to one account.** cleon cannot copy them: they have no local page. | They are owned by the account that made them. | Share them with edit access to your other accounts, or finish that part on one account (`cleon @work`). |
 | **Background jobs are per account.** A job started on one account does not show on another. | Each account keeps its own `jobs`, `sessions` and `daemon` folders. Chat history is shared, so `--resume` lists every chat. | Check jobs on the account that started them. |
 
 ### Quota and cost

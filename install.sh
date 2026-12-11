@@ -2,10 +2,11 @@
 # install.sh [--uninstall] - set up cleon for this user. Safe to run again, for example after a move.
 #
 # 1. Links bin/cleon to ~/.local/bin/cleon.
-# 2. Registers hooks/cleon-swap.sh (PostToolUse, Stop, StopFailure) in ~/.claude/settings.json.
+# 2. Registers hooks/cleon-swap.sh (PostToolUse, Stop, StopFailure) and hooks/cleon-artifacts.py
+#    (PreToolUse, PostToolUse on Artifact) in ~/.claude/settings.json.
 # 3. Sets hooks/cleon-statusline.py as the status line. A status line you had keeps running: its
 #    command moves to ~/.cleon/.statusline, and cleon-statusline.py runs it.
-# --uninstall undoes all three. Your accounts in ~/.cleon stay.
+# --uninstall undoes all of it. Your accounts in ~/.cleon stay.
 set -eu
 REPO="$(cd "$(dirname "$0")" && pwd -P)"
 SETTINGS="$HOME/.claude/settings.json"
@@ -40,7 +41,7 @@ write() { # write <jq filter> [jq args]: edit settings.json in place, keeping it
 	rm -f "$tmp"
 }
 # Remove cleon's hooks, from any earlier install path.
-write '.hooks //= {} | .hooks |= with_entries(.value |= map(select(tostring | contains("cleon-swap.sh") | not)))
+write '.hooks //= {} | .hooks |= with_entries(.value |= map(select(tostring | test("cleon-swap\\.sh|cleon-artifacts\\.py") | not)))
 	| .hooks |= with_entries(select(.value | length > 0))'
 # Ours, from this or an earlier clone. Never chain it: cleon-statusline.py would run itself.
 ours="$(jq -r '.statusLine.command // ""' "$SETTINGS" | grep -c 'hooks/cleon-statusline\.py' || true)"
@@ -63,9 +64,11 @@ if [ -n "$old" ] && [ "$ours" -eq 0 ]; then
 	echo "Your status line still shows. cleon-statusline.py runs it: $old"
 fi
 hook="$run_sh \"$(winpath "$REPO")/hooks/cleon-swap.sh\""
-write --arg h "$hook" --arg s "$run_py \"$(winpath "$REPO")/hooks/cleon-statusline.py\"" '
+write --arg h "$hook" --arg a "$run_py \"$(winpath "$REPO")/hooks/cleon-artifacts.py\"" --arg s "$run_py \"$(winpath "$REPO")/hooks/cleon-statusline.py\"" '
 	{type: "command", command: $h, timeout: 10} as $cmd
-	| .hooks.PostToolUse += [{matcher: "*", hooks: [$cmd]}]
+	| {matcher: "Artifact", hooks: [{type: "command", command: $a, timeout: 10}]} as $art
+	| .hooks.PreToolUse += [$art]
+	| .hooks.PostToolUse += [{matcher: "*", hooks: [$cmd]}, $art]
 	| .hooks.Stop += [{hooks: [$cmd]}]
 	| .hooks.StopFailure += [{hooks: [$cmd]}]
 	| .statusLine = {type: "command", command: $s}'
