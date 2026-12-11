@@ -382,7 +382,7 @@ spawn -noecho {*}$argv
 trap {stty rows [stty rows] columns [stty columns] < $spawn_out(slave,name)} WINCH
 interact {
 	-o
-	-re {belongs(?:\x1b\[[0-9;?]*[A-Za-z]|\s)+to(?:\x1b\[[0-9;?]*[A-Za-z]|\s)+another} {
+	-re {This(?:\x1b\[[0-9;?]*[A-Za-z]|\s)+session(?:\x1b\[[0-9;?]*[A-Za-z]|\s)+belongs(?:\x1b\[[0-9;?]*[A-Za-z]|\s)+to(?:\x1b\[[0-9;?]*[A-Za-z]|\s)+another} {
 		if {$step == 0} {set step 1; after 300; send -i $spawn_id "\033\[B"; after 150; send -i $spawn_id "\033\[B"}
 	}
 	-re {❯(?:\x1b\[[0-9;?]*[A-Za-z]|\s)*Copy} {

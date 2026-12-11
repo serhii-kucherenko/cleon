@@ -263,7 +263,8 @@ switch, run `cleon resume off`.
 Claude Code can ask this when a chat goes on under another account than the one it started on.
 It waits for you, so a switch stops there. Interactive `claude` has no flag to answer it.
 `cleon copy on` answers it for you: `cleon` picks "Copy ... and continue", then "Continue". The
-chat goes on as a copy with a new id, on the new account.
+chat goes on as a copy with a new id, on the new account. It also answers the screen when you
+pick a chat with `/resume` inside a session, each time it shows.
 
 Claude shows a warning on that screen: the new account's organization admins may be able to read
 the copy. `cleon copy on` accepts that warning for every switch. Turn it on only if that is fine
