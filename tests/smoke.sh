@@ -216,6 +216,8 @@ art b PostToolUse "$(jq -c .hookSpecificOutput.updatedInput <<<"$first")" "Publi
 again="$(art b PreToolUse "{\"action\": \"read\", \"url\": \"$U1\"}")"
 check "artifacts: the next time, that account goes to its own copy" \
 	'[ "$(jq -r .hookSpecificOutput.updatedInput.url <<<"$again")" = "$U2" ]'
+asset="$(art c PreToolUse "{\"url\": \"$U1\", \"file_path\": \"$T/logo.png\", \"asset\": true}")"
+check "artifacts: an upload to a page keeps its link" '[ -z "$asset" ]'
 home="$(art a PreToolUse "{\"action\": \"read\", \"url\": \"$U1\"}")"
 check "artifacts: the account that made a page keeps its link" '[ -z "$home" ]'
 

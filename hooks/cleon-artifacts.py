@@ -25,14 +25,9 @@ INDEX = os.path.join(STORE, "index.json")
 URL = re.compile(r"https://claude\.ai/(?:code/)?artifact/[\w-]+")
 
 
-def account():
+def account():  # the account's folder name; ~/.claude for the main one, whatever cleon name calls it
     d = os.environ.get("CLAUDE_CONFIG_DIR")
-    if d:
-        return os.path.basename(d.rstrip("/\\"))
-    try:
-        return open(os.path.join(HOME, ".main")).read().strip() or "main"
-    except OSError:
-        return "main"
+    return os.path.basename(d.rstrip("/\\")) if d else "~/.claude"
 
 
 def load():
@@ -53,6 +48,10 @@ def page_of(pages, url):
     return next((pid for pid, p in pages.items() if url in p["urls"].values()), None)
 
 
+def upload(inp):  # a file for a page's asset store, not the page itself
+    return bool(inp.get("asset") or inp.get("file_paths") or inp.get("from_url"))
+
+
 def pending(tool_use_id):
     return os.path.join(STORE, ".pending", re.sub(r"[^\w-]", "_", tool_use_id or "none"))
 
@@ -66,7 +65,7 @@ def before(event, me, pages):
     page = pages[pid]
     if page["urls"].get(me):
         inp["url"] = page["urls"][me]
-    elif action == "publish":
+    elif action == "publish" and not upload(inp):
         del inp["url"]
         if not os.path.exists(inp.get("file_path") or "") and os.path.exists(page["source"]):
             inp["file_path"] = page["source"]
@@ -84,7 +83,7 @@ def before(event, me, pages):
 
 def after(event, me, pages):
     inp = event.get("tool_input") or {}
-    if inp.get("action", "publish") != "publish" or not inp.get("file_path"):
+    if inp.get("action", "publish") != "publish" or not inp.get("file_path") or upload(inp):
         return
     found = URL.search(json.dumps(event.get("tool_response")))
     if not found:
