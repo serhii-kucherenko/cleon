@@ -11,6 +11,7 @@
 #   8. update a copy behind origin/main moves to it at a chat start; one it cannot move says so
 #   9. accounts order moves named accounts to the top; login, rm; other folders are not accounts
 #  10. copy   with cleon copy on, expect answers the "belongs to another account" screen
+#  11. artifacts a page published on one account gets its own copy on the next
 set -u
 REPO="$(cd "$(dirname "$0")/.." && pwd -P)"
 T="$(mktemp -d)"
@@ -196,6 +197,27 @@ EOF
 		'[ "$(cat "$T/copy/keys" 2>/dev/null)" = "ESC[B ESC[B enter ESC[A enter ESC[B ESC[B enter ESC[A enter " ]'
 	acct copy off >/dev/null
 fi
+
+# 11. artifacts: a page published on one account gets its own copy on the next
+PY=python3 && { "$PY" -c '' 2>/dev/null || PY=python; }
+art() { # art <account> <event> <tool_input json> [result]: run the hook as claude would
+	CLAUDE_CONFIG_DIR="$CLEON_HOME/$1" "$PY" "$REPO/hooks/cleon-artifacts.py" <<<"{\"hook_event_name\": \"$2\",
+		\"tool_name\": \"Artifact\", \"tool_use_id\": \"t-$1\", \"tool_input\": $3, \"tool_response\": \"${4:-}\"}"
+}
+U1=https://claude.ai/artifact/AAA111 U2=https://claude.ai/artifact/BBB222
+echo '<p>v1</p>' >"$T/page.html"
+art a PostToolUse "{\"file_path\": \"$T/page.html\"}" "Published $T/page.html at $U1 (Version 1)" >/dev/null
+rm "$T/page.html" # the old chat's scratchpad is gone
+first="$(art b PreToolUse "{\"file_path\": \"$T/page.html\", \"url\": \"$U1\"}")"
+check "artifacts: on a new account, the page goes out as that account's copy" \
+	'jq -e ".hookSpecificOutput.updatedInput | has(\"url\") | not" <<<"$first" >/dev/null &&
+	 grep -q "<p>v1</p>" "$(jq -r ".hookSpecificOutput.updatedInput.file_path" <<<"$first")"'
+art b PostToolUse "$(jq -c .hookSpecificOutput.updatedInput <<<"$first")" "Published x at $U2 (Version 1)" >/dev/null
+again="$(art b PreToolUse "{\"action\": \"read\", \"url\": \"$U1\"}")"
+check "artifacts: the next time, that account goes to its own copy" \
+	'[ "$(jq -r .hookSpecificOutput.updatedInput.url <<<"$again")" = "$U2" ]'
+home="$(art a PreToolUse "{\"action\": \"read\", \"url\": \"$U1\"}")"
+check "artifacts: the account that made a page keeps its link" '[ -z "$home" ]'
 
 if [ -z "$exe" ]; then # Git Bash makes a copy for ln -s without Developer Mode
 	mv "$CLEON_HOME" "$T/accounts" && ln -s "$T/accounts" "$CLEON_HOME"
