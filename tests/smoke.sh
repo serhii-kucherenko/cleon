@@ -176,21 +176,24 @@ if command -v expect >/dev/null; then
 	cat >"$T/copy/claude" <<EOF
 #!/bin/bash
 key() { IFS= read -rsn1 k; [ "\$k" = \$'\e' ] && { IFS= read -rsn2 r; k="ESC\$r"; }; printf '%s' "\${k:-enter} "; }
-printf 'This session belongs to another account\r\n  ❯ Exit Claude Code\r\n'
-keys="\$(key)\$(key)"
-printf '  ❯ Copy to b@example.com and continue\r\n'
-keys="\$keys\$(key)"
-printf 'Copy this session to b@example.com?\r\n  ❯ Go Back\r\n'
-keys="\$keys\$(key)"
-printf '  ❯ Continue\r\n'
-keys="\$keys\$(key)"
-echo "\$keys \$*" >"$T/copy/keys"
+keys=""
+for round in 1 2; do # a second check, as after /resume inside the chat
+	printf 'This session belongs to another account\r\n  ❯ Exit Claude Code\r\n'
+	keys="\$keys\$(key)\$(key)"
+	printf '  ❯ Copy to b@example.com and continue\r\n'
+	keys="\$keys\$(key)"
+	printf 'Copy this session to b@example.com?\r\n  ❯ Go Back\r\n'
+	keys="\$keys\$(key)"
+	printf '  ❯ Continue\r\n'
+	keys="\$keys\$(key)"
+done
+echo "\$keys\$*" >"$T/copy/keys"
 EOF
 	chmod +x "$T/copy/claude"
 	acct copy on >/dev/null
-	PATH="$T/copy:$PATH" perl -e 'alarm 20; exec @ARGV' "$REPO/bin/cleon" @b --resume sid < <(sleep 20) >/dev/null 2>&1
-	check "copy: picks Copy, then Continue, one step at a time" \
-		'[ "$(cat "$T/copy/keys" 2>/dev/null)" = "ESC[B ESC[B enter ESC[A enter  --resume sid" ]'
+	PATH="$T/copy:$PATH" perl -e 'alarm 20; exec @ARGV' "$REPO/bin/cleon" @b < <(sleep 20) >/dev/null 2>&1
+	check "copy: answers each check in a chat, also one cleon did not resume" \
+		'[ "$(cat "$T/copy/keys" 2>/dev/null)" = "ESC[B ESC[B enter ESC[A enter ESC[B ESC[B enter ESC[A enter " ]'
 	acct copy off >/dev/null
 fi
 
