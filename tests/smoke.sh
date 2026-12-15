@@ -12,6 +12,7 @@
 #   9. accounts order moves named accounts to the top; login, rm; other folders are not accounts
 #  10. copy   with cleon copy on, expect answers the "belongs to another account" screen
 #  11. artifacts a page published on one account gets its own copy on the next
+#  12. owner  in a repo whose origin owner is in .owners, cleon starts on that owner's account
 set -u
 REPO="$(cd "$(dirname "$0")/.." && pwd -P)"
 T="$(mktemp -d)"
@@ -223,6 +224,15 @@ asset="$(art c PreToolUse "{\"url\": \"$U1\", \"file_path\": \"$T/logo.png\", \"
 check "artifacts: an upload to a page keeps its link" '[ -z "$asset" ]'
 home="$(art a PreToolUse "{\"action\": \"read\", \"url\": \"$U1\"}")"
 check "artifacts: the account that made a page keeps its link" '[ -z "$home" ]'
+
+# 12. owner: a personal repo starts on the personal account, though work accounts come first in the order
+mkdir -p "$CLEON_HOME/p" "$T/proj"
+echo '{"oauthAccount": {"emailAddress": "p@example.com"}}' >"$CLEON_HOME/p/.claude.json"
+echo p >>"$CLEON_HOME/order"
+echo "me p" >"$CLEON_HOME/.owners"
+git -C "$T/proj" init -q && git -C "$T/proj" remote add origin git@github.com:me/app.git
+(cd "$T/proj" && "$REPO/bin/cleon" >/dev/null 2>&1)
+check "owner: a repo of an owner in .owners starts on its account" '[ "$(tail -1 "$T/dirs")" = "$(dir_of p)" ]'
 
 if [ -z "$exe" ]; then # Git Bash makes a copy for ln -s without Developer Mode
 	mv "$CLEON_HOME" "$T/accounts" && ln -s "$T/accounts" "$CLEON_HOME"

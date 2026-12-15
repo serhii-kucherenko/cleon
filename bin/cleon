@@ -17,6 +17,8 @@
 # ~/.cleon/<name> that has its own login and .claude.json, and links the parts in SHARED
 # (history, settings, hooks, skills) to ~/.claude. So any account can --resume any chat. To share
 # more, list the extra names in ~/.cleon/.shared, one per line.
+# In a git repo whose origin owner has a line "<owner> <account...>" in ~/.cleon/.owners, cleon starts
+# and switches only among those accounts.
 #
 # Each account keeps a reserve of its 5-hour and of its weekly quota (cleon reserve sets them). cleon skips an
 # account that is down to either reserve. When the account gets there mid-turn,
@@ -56,6 +58,19 @@ accounts() { # the accounts in $A/order (add, rm and order keep it); with no ord
 		[ -s "$A/order" ] || for f in "$A"/*/.claude.json; do [ -e "$f" ] && basename "$(dirname "$f")"; done
 	} | awk 'NF && !seen[$0]++' |
 		while read -r n; do [ "$n" = "$MAIN" ] || [ -d "$A/$n" ] && echo "$n"; done
+}
+owner_accounts() { # the accounts $A/.owners names for the owner of this repo's origin, in its order
+	local url
+	url="$(git remote get-url origin 2>/dev/null)" || return 0
+	# https://host/owner/repo(.git) and git@host:owner/repo(.git) both give owner
+	awk -v o="$(sed -E 's#(\.git)?/*$##; s#^.*[:/]([^/:]+)/[^/:]+$#\1#' <<<"$url")" \
+		'tolower($1) == tolower(o) { for (i = 2; i <= NF; i++) print $i }' "$A/.owners" 2>/dev/null
+}
+start_accounts() { # the accounts cleon may start on here: the ones .owners names for this repo, else all
+	local all mine
+	all="$(accounts)"
+	mine="$(owner_accounts | grep -Fx -e "$all")"
+	echo "${mine:-$all}"
 }
 dir() { [ "$1" = "$MAIN" ] && echo "$HOME/.claude" || echo "$A/$1"; }
 email() { # email <name>: the account's login, from its .claude.json
@@ -214,7 +229,7 @@ ls)
 		printf '\n'
 	}
 	first=""
-	for n in $(accounts); do has_room "$n" && { first=$n; break; }; done
+	for n in $(start_accounts); do has_room "$n" && { first=$n; break; }; done
 	printf '\n %scleon accounts%s   %sorder = priority · cleon starts on the first with room · auto-resume %s · reserve 5h %s%% week %s%%%s\n\n' \
 		"$B" "$X" "$D" "$(auto_resume)" "$RESERVE_5H" "$RESERVE" "$X"
 	for n in $(accounts); do
@@ -353,6 +368,9 @@ case "${1:-}" in
 	[ "$i" -lt "$n" ] || { echo "cleon: no account '${1#@}'. Add it: cleon add ${1#@}" >&2; exit 2; }
 	shift ;;
 *)
+	# In a repo whose owner .owners names, only that owner's accounts, so a chat never moves to the others.
+	list=($(start_accounts))
+	n=${#list[@]}
 	# The order is the priority: start on the first account with room.
 	i="$(next_with_room)"
 	[ "$i" -lt "$n" ] || wait_for_room
