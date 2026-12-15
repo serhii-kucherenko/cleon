@@ -310,6 +310,21 @@ echo "my-notes.md" >> ~/.cleon/.shared
 
 `cleon` links them the next time it starts each account.
 
+## 🏷️ Keep a repo's chats on its own accounts
+
+Some repos must use only some accounts, for example your own projects never on a work account.
+Put the repo owner and its accounts in `~/.cleon/.owners`, one owner per line:
+
+```bash
+echo "my-github-user personal spare" >> ~/.cleon/.owners
+```
+
+In a git repo whose `origin` belongs to `my-github-user`, `cleon` starts on `personal`, or on
+`spare` when `personal` has no room. A switch stays on these accounts too. When all of them are
+out, `cleon` waits for a reset. It never moves the chat to another account. `cleon ls` marks where
+it starts in the current folder. `cleon @name` still starts on the account you name. Other folders
+use the full order.
+
 ## 🪐 Use with [Superset](https://superset.sh)
 
 Set the Claude agent command to `cleon` (Settings, Agents, Claude, Agent command). Then every
@@ -358,7 +373,7 @@ wait when every account is out, `cleon reserve`, and `install.sh`. They need `cl
 one real login in `~/.claude.json` (only its settings are copied).
 
 `tests/smoke.sh` checks the parts that differ per system: ending `claude`, sharing files (on
-Windows also with junctions and hard links), reading the quota, the switch to opus at a model limit, the daily update to `origin/main`, `order`, `login` and `rm`, and `cleon copy` (where `expect` is present). CI runs it on Ubuntu, macOS
+Windows also with junctions and hard links), reading the quota, the switch to opus at a model limit, the daily update to `origin/main`, `order`, `login` and `rm`, the accounts in `.owners`, and `cleon copy` (where `expect` is present). CI runs it on Ubuntu, macOS
 and Windows at each push. To check your own machine, run it (in Git Bash on Windows). It needs
 `node`, and it does not need a login.
 
