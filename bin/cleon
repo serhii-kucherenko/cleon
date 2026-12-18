@@ -278,14 +278,15 @@ ls)
 	exit ;;
 today)
 	read -r h m s now <<<"$(date '+%H %M %S %s')"
-	since=$((now - 10#$h * 3600 - 10#$m * 60 - 10#$s)) total=0
+	since=$((now - 10#$h * 3600 - 10#$m * 60 - 10#$s)) total=0 w=0
+	for n in $(accounts); do e="$(email "$n")"; [ "${#e}" -gt "$w" ] && w=${#e}; done # the email column fits the longest
 	printf '\n %scleon today%s   %sweekly quota used since 00:00, per account%s\n\n' "$B" "$X" "$D" "$X"
 	for n in $(accounts); do
 		p="$(today_used "$n" "$since")"
 		total=$((total + p))
-		printf ' %-11s %s%-28s%s %4d%%\n' "$n" "$D" "$(email "$n")" "$X" "$p"
+		printf ' %-11s %s%-*s%s %4d%%\n' "$n" "$D" "$w" "$(email "$n")" "$X" "$p"
 	done
-	printf '\n %stotal%s       %-28s %4d%%   %s100%% = one account'"'"'s whole week%s\n\n' "$B" "$X" '' "$total" "$D" "$X"
+	printf '\n %stotal%s       %-*s %4d%%   %s100%% = one account'"'"'s whole week%s\n\n' "$B" "$X" "$w" '' "$total" "$D" "$X"
 	exit ;;
 name)
 	[ -n "${2:-}" ] || { echo "usage: cleon name <name>" >&2; exit 2; }
