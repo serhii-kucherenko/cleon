@@ -53,7 +53,7 @@ spent, the next one takes the throne, and the empire carries on.
 - **🛑 A safe stop.** At 95% of the 5-hour or the weekly quota (you can change both), the agent finishes its step and writes a handoff. It does not break off in the middle of a change.
 - **⚡ A hard limit is not the end.** On a usage limit or a dead login, `cleon` moves the chat at once and says "Continue where you stopped".
 - **🧭 Top first.** `cleon` starts on the first account in your order that has quota left. Each switch also looks from the top, so the first accounts are used up first.
-- **📊 One view of all quota.** `cleon ls` shows each account's 5-hour and weekly use, with reset times.
+- **📊 One view of all quota.** `cleon ls` shows each account's 5-hour and weekly use, with reset times. `cleon today` shows how much of each week you used today.
 - **⏳ Waits for you.** When every account is out, `cleon` waits for the first reset and carries on there.
 - **🧩 One setup.** All accounts share your settings, hooks, skills, plugins and chat history. Each keeps its own login.
 - **🖥️ Every system.** macOS, Linux, WSL and Windows (Git Bash). `cleon` finds the system by itself.
@@ -168,6 +168,21 @@ cleon --dangerously-skip-permissions    # flags pass through, and stay after a s
 
 The bar turns yellow 25 points before the limit and red at it.
 
+### `cleon today`
+
+```text
+ cleon today   weekly quota used since 00:00, per account
+
+ work        work@example.com               14%
+ personal    personal@example.com            9%
+
+ total                                      23%   100% = one account's whole week
+```
+
+Each number is how far the account's weekly quota moved since midnight. When a week resets
+today, the new week counts from 0. The figures come from the status line, so a day with no chat
+on an account shows 0%.
+
 ### A switch
 
 ```text
@@ -200,7 +215,7 @@ flowchart LR
 | Part | What it does |
 |---|---|
 | `bin/cleon` | Picks an account, starts `claude` on it, and resumes the chat on the next account when told. |
-| `hooks/cleon-statusline.py` | Saves each account's quota to `<config dir>/quota.json`. Claude Code sends the quota only to the status line, so this is where `cleon` catches it. |
+| `hooks/cleon-statusline.py` | Saves each account's quota to `<config dir>/quota.json`. Claude Code sends the quota only to the status line, so this is where `cleon` catches it. Each change of the weekly figure also goes into `<config dir>/quota-log.jsonl`, which `cleon today` reads. |
 | `hooks/cleon-swap.sh` | At the reserve, asks the agent to pause. At the end of that turn, or on a hard limit, it ends `claude` and tells `cleon` why. In a session that `cleon` did not start, it does nothing. |
 
 Your normal `~/.claude` login is the first account. Each other account is a folder
@@ -219,6 +234,7 @@ shells started after you set it. When `cleon` finds only one account, it says so
 | `cleon login <name>` | Log an account in again. Log in with another Claude account to replace it: the name and its place in the order stay. |
 | `cleon rm <name>` | Log an account out and remove it. Its folder moves to `~/.cleon/.removed/`, so you can move it back. Your chats stay: they are shared. |
 | `cleon ls` | List the accounts, their logins, and their 5-hour and weekly quota. |
+| `cleon today` | Show how much weekly quota each account used since midnight, and the total. |
 | `cleon order <name...>` | Move these accounts to the top, in this order. The others keep their order after them. `cleon order spare` puts `spare` first. |
 | `cleon copy [on\|off]` | Pick "Copy ... and continue" on Claude's "This session belongs to another account" screen for you (default `off`). See below. |
 | `cleon name <name>` | Name the `~/.claude` account (default `main`). |
