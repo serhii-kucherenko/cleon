@@ -261,7 +261,7 @@ EOF
 echo '{"oauthAccount": {"emailAddress": "a.much.longer.name@example.com"}}' >"$CLEON_HOME/p/.claude.json"
 today="$(acct today)"
 check "today: the percents line up under a long email" \
-	'[ "$(grep "%" <<<"$today" | awk "{ print index(\$0, \"%\") }" | sort -u | wc -l)" -eq 1 ]'
+	'[ "$(grep % <<<"$today" | while IFS= read -r l; do l="${l%%%*}"; echo "${#l}"; done | sort -u | wc -l)" -eq 1 ]'
 check "today: an account's rise since midnight, from the log of its own login" 'grep -q "^ b .* 12%" <<<"$today"'
 check "today: a week that reset today counts from 0" 'grep -q "^ main .* 5%" <<<"$today"'
 check "today: an account with no log used 0" 'grep -q "^ p .* 0%" <<<"$today"'
