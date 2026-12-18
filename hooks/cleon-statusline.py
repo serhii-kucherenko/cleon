@@ -27,9 +27,30 @@ def email():
         return 'n/a'
 
 
+def log_week(old, limits):
+    """Append the weekly figure to quota-log.jsonl when its whole percent or its window changes.
+
+    quota.json holds only the latest figure; `cleon today` needs the ones before it.
+    """
+    week, before = limits.get('seven_day') or {}, old.get('seven_day') or {}
+    if week.get('used_percentage') is None:
+        return
+    if old.get('account') == email() and before.get('resets_at') == week.get('resets_at') \
+            and int(before.get('used_percentage') or 0) == int(week['used_percentage']):
+        return
+    # ponytail: never pruned; at one line per whole percent it grows about 100 lines a week.
+    try:
+        with open(CONFIG / 'quota-log.jsonl', 'a') as log:
+            log.write(json.dumps({'at': int(time.time()), 'account': email(),
+                                  'used': week['used_percentage'], 'resets_at': week.get('resets_at')}) + '\n')
+    except OSError:
+        pass
+
+
 def save_quota(limits):
     if not limits:
         return
+    log_week(saved(), limits)
     path = CONFIG / 'quota.json'
     tmp = path.with_suffix('.tmp')
     try:

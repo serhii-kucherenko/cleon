@@ -6,6 +6,7 @@
 #   cleon login <name>               log an account in again, or in to another login in its place
 #   cleon rm <name>                  log an account out and remove it (its folder moves to .removed)
 #   cleon ls                         list the accounts and their quota use; ● marks where cleon starts
+#   cleon today                      how much weekly quota each account used since midnight, and the total
 #   cleon order <name...>            move these accounts to the top, in this order; the rest keep theirs
 #   cleon name <name>                name the ~/.claude account (default: main)
 #   cleon resume [on|off]            after a switch, the next account carries on by itself (default on)
@@ -112,6 +113,18 @@ room_at() { # room_at <name>: when the account has room again (epoch); 0 if it h
 	[ "$five" -ge "$CLEON_MAX_5H" ] && [ "$freset" -gt "$t" ] && t=$freset
 	echo "$t"
 }
+today_used() { # today_used <name> <since>: weekly percent points this login used since <since> (epoch)
+	# A figure below the one before, or a reset moved past it, starts a new week: count it from 0.
+	jq -rs --argjson since "$2" --arg acct "$(email "$1")" '
+		map(select(.account == $acct)) | sort_by(.at)
+		| (map(select(.at < $since)) | last) as $base
+		| reduce (.[] | select(.at >= $since)) as $s ({prev: $base, sum: 0};
+			.sum += (if .prev == null then (if ($s.resets_at // 0) - 604800 >= $since then $s.used else 0 end)
+				elif $s.used < .prev.used or ($s.resets_at // 0) > (.prev.resets_at // 0) + 3600 then $s.used
+				else $s.used - .prev.used end)
+			| .prev = $s)
+		| .sum | floor' "$(dir "$1")/quota-log.jsonl" 2>/dev/null | grep . || echo 0
+}
 clock() { date -r "$1" +%H:%M 2>/dev/null || date -d "@$1" +%H:%M; } # BSD, then GNU date
 auto_resume() { cat "$A/.resume" 2>/dev/null || echo on; }
 copy_mode() { cat "$A/.copy" 2>/dev/null || echo off; }
@@ -163,6 +176,10 @@ known() { # known <name...>: exit unless each one is an account
 	done
 }
 
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then # DESIGN.md names these
+	B=$'\e[1m' D=$'\e[2m' X=$'\e[0m' RED=$'\e[31m' YEL=$'\e[33m' GRN=$'\e[32m'
+else B='' D='' X='' RED='' YEL='' GRN=''; fi
+
 case "${1:-}" in
 add | login)
 	[ -n "${2:-}" ] || { echo "usage: cleon $1 <name>" >&2; exit 2; }
@@ -211,12 +228,9 @@ copy)
 	fi
 	exit ;;
 help | -h)
-	sed -n '4,14p' "$0" | cut -c3-
+	sed -n '4,15p' "$0" | cut -c3-
 	exit ;;
 ls)
-	if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
-		B=$'\e[1m' D=$'\e[2m' X=$'\e[0m' RED=$'\e[31m' YEL=$'\e[33m' GRN=$'\e[32m'
-	else B='' D='' X='' RED='' YEL='' GRN=''; fi
 	now=$(date +%s)
 	cells() { local i out=''; for ((i = 0; i < $2; i++)); do out+=$1; done; printf '%s' "$out"; }
 	meter() { # meter <label> <percent> <resets_at> <limit>: a 20-cell bar, red from limit
@@ -261,6 +275,17 @@ ls)
 		printf '\n'
 	done
 	[ -n "$first" ] || printf ' %s⚠ every account is out of room: cleon waits for the first reset; cleon @<name> uses one anyway%s\n\n' "$RED" "$X"
+	exit ;;
+today)
+	read -r h m s now <<<"$(date '+%H %M %S %s')"
+	since=$((now - 10#$h * 3600 - 10#$m * 60 - 10#$s)) total=0
+	printf '\n %scleon today%s   %sweekly quota used since 00:00, per account%s\n\n' "$B" "$X" "$D" "$X"
+	for n in $(accounts); do
+		p="$(today_used "$n" "$since")"
+		total=$((total + p))
+		printf ' %-11s %s%-28s%s %4d%%\n' "$n" "$D" "$(email "$n")" "$X" "$p"
+	done
+	printf '\n %stotal%s       %-28s %4d%%   %s100%% = one account'"'"'s whole week%s\n\n' "$B" "$X" '' "$total" "$D" "$X"
 	exit ;;
 name)
 	[ -n "${2:-}" ] || { echo "usage: cleon name <name>" >&2; exit 2; }

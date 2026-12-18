@@ -13,6 +13,7 @@
 #  10. copy   with cleon copy on, expect answers the "belongs to another account" screen
 #  11. artifacts a page published on one account gets its own copy on the next
 #  12. owner  in a repo whose origin owner is in .owners, cleon starts on that owner's account
+#  13. today  the status line logs each weekly figure; cleon today adds up the use since midnight
 set -u
 REPO="$(cd "$(dirname "$0")/.." && pwd -P)"
 T="$(mktemp -d)"
@@ -233,6 +234,36 @@ echo "me p" >"$CLEON_HOME/.owners"
 git -C "$T/proj" init -q && git -C "$T/proj" remote add origin git@github.com:me/app.git
 (cd "$T/proj" && "$REPO/bin/cleon" >/dev/null 2>&1)
 check "owner: a repo of an owner in .owners starts on its account" '[ "$(tail -1 "$T/dirs")" = "$(dir_of p)" ]'
+
+# 13. today: the status line logs each weekly figure; cleon today adds up each account's rise since midnight
+read -r h m s now <<<"$(date '+%H %M %S %s')"
+mid=$((now - 10#$h * 3600 - 10#$m * 60 - 10#$s)) week=604800
+statusline() { # statusline <account dir> <used> <resets_at>: claude sends the status line its quota
+	CLAUDE_CONFIG_DIR="$(native "$1")" CLEON_HOME="$T/no-next" "$PY" "$REPO/hooks/cleon-statusline.py" \
+		<<<"{\"rate_limits\": {\"seven_day\": {\"used_percentage\": $2, \"resets_at\": $3}}}" >/dev/null
+}
+statusline "$CLEON_HOME/b" 40 $((mid + 3 * 86400))
+statusline "$CLEON_HOME/b" 40.4 $((mid + 3 * 86400)) # the same whole percent: no new line
+check "today: the status line logs a weekly figure once" '[ "$(wc -l <"$CLEON_HOME/b/quota-log.jsonl")" -eq 1 ]'
+# b: 40% before midnight, 52% now. main: its week reset today, 90% before it, 5% now. p: no log.
+r=$((mid + 3 * 86400))
+cat >"$CLEON_HOME/b/quota-log.jsonl" <<EOF
+{"at": $((mid - 3600)), "account": "b@example.com", "used": 40, "resets_at": $r}
+{"at": $((mid + 1)), "account": "b@example.com", "used": 45, "resets_at": $((r + 2))}
+{"at": $((mid + 2)), "account": "x@example.com", "used": 99, "resets_at": $r}
+{"at": $((mid + 3)), "account": "b@example.com", "used": 52, "resets_at": $r}
+EOF
+cat >"$HOME/.claude/quota-log.jsonl" <<EOF
+{"at": $((mid - 60)), "account": "a@example.com", "used": 90, "resets_at": $((mid + 1))}
+{"at": $((mid + 2)), "account": "a@example.com", "used": 3, "resets_at": $((mid + 1 + week))}
+{"at": $((mid + 3)), "account": "a@example.com", "used": 5, "resets_at": $((mid + 1 + week))}
+EOF
+today="$(acct today)"
+check "today: an account's rise since midnight, from the log of its own login" 'grep -q "^ b .* 12%" <<<"$today"'
+check "today: a week that reset today counts from 0" 'grep -q "^ main .* 5%" <<<"$today"'
+check "today: an account with no log used 0" 'grep -q "^ p .* 0%" <<<"$today"'
+check "today: the total across accounts" 'grep -q "total .* 17%" <<<"$today"'
+out="$out$today"
 
 if [ -z "$exe" ]; then # Git Bash makes a copy for ln -s without Developer Mode
 	mv "$CLEON_HOME" "$T/accounts" && ln -s "$T/accounts" "$CLEON_HOME"
